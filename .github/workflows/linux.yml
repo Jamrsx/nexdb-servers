@@ -1,0 +1,99 @@
+# Builds the server programs NexDB installs on Linux: every version in versions.txt of the
+# programs nobody ships for Linux (Apache, nginx, PHP, PostgreSQL, Redis), on Ubuntu 22.04,
+# so they run on glibc 2.35 and newer. Starts only by hand.
+# When everything chosen has built, the files are published as one GitHub release.
+
+name: Build Linux servers
+
+on:
+  workflow_dispatch:
+    inputs:
+      programs:
+        description: "Programs to build, comma separated"
+        default: "redis,postgres,php,apache,nginx"
+      publish:
+        description: "Publish the results as a release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [redis, postgres, php, apache, nginx]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Wanted?
+        id: want
+        run: |
+          case ",${{ inputs.programs }}," in
+            *",${{ matrix.program }},"*) echo "yes=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Not selected; skipping." ;;
+          esac
+
+      - uses: actions/checkout@v4
+        if: steps.want.outputs.yes == 'true'
+
+      - name: Build tools
+        if: steps.want.outputs.yes == 'true'
+        run: sudo apt-get update && sudo apt-get install -y build-essential patchelf bison flex pkg-config autoconf automake libtool zlib1g-dev
+
+      - name: Build every version
+        if: steps.want.outputs.yes == 'true'
+        # static-php-cli asks GitHub's API for ready-made parts; anonymous calls hit the hourly limit.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          versions="$(tr -d '\r' < versions.txt | awk -v id='${{ matrix.program }}' '$1 == id { $1 = ""; print }')"
+          failed=0
+          for v in $versions; do
+            echo "::group::${{ matrix.program }} $v"
+            # Logs need a GitHub sign-in to read; the last lines of a failure become a public note.
+            if ! bash scripts/linux/build.sh ${{ matrix.program }} "$v" > "build-$v.log" 2>&1; then
+              cat "build-$v.log"
+              { grep -E "error:|::error::|undefined reference|FAILED:" "build-$v.log" | cut -c1-300 | head -25; tail -15 "build-$v.log" | cut -c1-300; } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' | sed 's/^/::error title=${{ matrix.program }} '"$v"' failed::/'
+              echo
+              failed=1
+            else
+              tail -5 "build-$v.log"
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
+
+      # Versions that built are kept even when another version of the same program failed.
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.want.outputs.yes == 'true' }}
+        with:
+          name: ${{ matrix.program }}-linux
+          if-no-files-found: warn
+          path: |
+            out/*.tar.xz
+            out/*.tar.xz.sha256
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() && inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls files
+          tag="linux-servers-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$tag" files/* --repo "${{ github.repository }}" \
+            --title "Linux servers $(date -u +%Y-%m-%d)" \
+            --notes "Built on Ubuntu 22.04 for Linux x86_64 (glibc 2.35 and newer). Add to NexDB's catalog with: python scripts/linux-servers/catalog.py release ${{ github.repository }} $tag"
