@@ -16,8 +16,7 @@ build_redis() {
   deps_openssl
   local src; src="$(unpack "$(fetch "https://download.redis.io/releases/redis-$version.tar.gz")")"
   # Core server only: Redis 8's optional modules (search, JSON, ...) need extra toolchains.
-  (cd "$src" && make -C src -j"$JOBS" all BUILD_TLS=yes OPENSSL_PREFIX="$DEPS" MALLOC=libc \
-      FINAL_LIBS="-lm -ldl -pthread")
+  (cd "$src" && make -C src -j"$JOBS" all BUILD_TLS=yes OPENSSL_PREFIX="$DEPS" MALLOC=libc)
   mkdir -p "$stage/bin"
   cp "$src"/src/redis-server "$src"/src/redis-cli "$src"/src/redis-benchmark "$stage/bin/"
   cp "$src/redis.conf" "$stage/"
