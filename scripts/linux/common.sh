@@ -99,11 +99,13 @@ check() {
   log "Checking $(basename "$dir") for glibc $GLIBC_FLOOR and loose libraries"
   while IFS= read -r f; do
     is_elf "$f" || continue
-    need="$(objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)"
+    # `|| true`: a file with no glibc symbols makes grep fail, which pipefail would turn into a silent exit.
+    need="$(objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1 || true)"
     if [ -n "$need" ] && [ "$(printf '%s\n%s\n' "$need" "$GLIBC_FLOOR" | sort -V | tail -1)" != "$GLIBC_FLOOR" ]; then
       echo "::error::$f needs glibc $need (floor is $GLIBC_FLOOR)"; bad=1
     fi
-    if ldd "$f" 2>/dev/null | grep -E "=> ($WORK|/home/runner|/usr/local)" ; then
+    # ldd prints $ORIGIN libraries as full paths inside DIR: those ship with the program and are fine.
+    if ldd "$f" 2>/dev/null | grep -E "=> ($WORK|/home/runner|/usr/local)" | grep -vF "=> $dir/" ; then
       echo "::error::$f loads a library from the build machine (listed above)"; bad=1
     fi
     if ldd "$f" 2>/dev/null | grep "not found"; then
