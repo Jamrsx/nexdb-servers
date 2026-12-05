@@ -83,7 +83,11 @@ build_php() {
   rm -rf "$spc_dir/buildroot" "$spc_dir/source/php-src"
   # --ignore-cache-sources: without it the tool reuses the first PHP it downloaded, so every
   # version in a run would really be that one. check_version below stops that from shipping.
-  (cd "$spc_dir" && unset CFLAGS CXXFLAGS LDFLAGS && export SPC_MICRO_PATCHES="" && ./spc doctor --auto-fix \
+  # phpredis calls php_hash_bin2hex (part of PHP's ext/hash) without including its header; clang
+  # on Linux stops on that by default, so it is lowered to a warning. The rest are spc's defaults.
+  (cd "$spc_dir" && unset CFLAGS CXXFLAGS LDFLAGS && export SPC_MICRO_PATCHES="" \
+    && export SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS="-g -fstack-protector-strong -fno-ident -fPIE -fPIC -O3 -Wno-error=implicit-function-declaration" \
+    && ./spc doctor --auto-fix \
     && ./spc download --with-php="$version" --ignore-cache-sources=php-src --for-extensions="$PHP_EXTENSIONS" --prefer-pre-built \
     && ./spc build "$PHP_EXTENSIONS" --build-cli --build-fpm --build-cgi) || {
     echo "--- static-php-cli shell log (end) ---"; tail -60 "$spc_dir/log/spc.shell.log" 2>/dev/null
