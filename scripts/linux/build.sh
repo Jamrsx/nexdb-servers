@@ -76,6 +76,9 @@ PHP_EXTENSIONS="${PHP_EXTENSIONS:-bcmath,calendar,ctype,curl,dom,exif,fileinfo,f
 build_php() {
   local spc_dir="$WORK/spc"
   mkdir -p "$spc_dir"
+  # phpredis does not compile against PHP 8.6's session API yet (zend_string changes), so 8.6
+  # ships without the redis extension on Linux until a phpredis release supports it.
+  case "$version" in 8.6.*) PHP_EXTENSIONS="$(echo ",$PHP_EXTENSIONS," | sed 's/,redis,/,/; s/^,//; s/,$//')" ;; esac
   if [ ! -x "$spc_dir/spc" ]; then
     tar -xzf "$(fetch "https://github.com/crazywhalecc/static-php-cli/releases/latest/download/spc-linux-x86_64.tar.gz" "$WORK/src/spc-linux-x86_64.tar.gz")" -C "$spc_dir"
     chmod +x "$spc_dir/spc"

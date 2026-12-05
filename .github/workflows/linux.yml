@@ -11,6 +11,9 @@ on:
       programs:
         description: "Programs to build, comma separated"
         default: "redis,postgres,php,apache,nginx"
+      versions:
+        description: "Only these versions (space separated); empty means every version in versions.txt"
+        default: ""
       publish:
         description: "Publish the results as a release"
         type: boolean
@@ -50,6 +53,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           versions="$(tr -d '\r' < versions.txt | awk -v id='${{ matrix.program }}' '$1 == id { $1 = ""; print }')"
+          if [ -n "${{ inputs.versions }}" ]; then
+            versions="$(for v in $versions; do case " ${{ inputs.versions }} " in *" $v "*) echo "$v" ;; esac; done)"
+          fi
           failed=0
           for v in $versions; do
             echo "::group::${{ matrix.program }} $v"
